@@ -1,0 +1,67 @@
+name: Watch upstream
+
+on:
+  schedule:
+    # Off the hour: GitHub delays scheduled runs at the top of the hour.
+    - cron: "41 5 * * *"
+
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Mirror upstream and open a pull request when it has new commits
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Without it, gh may pick the parent repository as the base of the pull request.
+          GH_REPO: ${{ github.repository }}
+          UPSTREAM: https://github.com/ManfredAabye/opensimcurrencyserver-dotnet.git
+        run: |
+          set -euo pipefail
+
+          git fetch --quiet "${UPSTREAM}" main
+          upstream="$(git rev-parse FETCH_HEAD)"
+          git push --quiet --force origin "${upstream}:refs/heads/upstream"
+
+          if git merge-base --is-ancestor "${upstream}" HEAD; then
+            echo "${GITHUB_REF_NAME} has every upstream commit (${upstream:0:7})"
+            exit 0
+          fi
+
+          if [ -n "$(gh pr list --head upstream --base "${GITHUB_REF_NAME}" --state open --json number --jq '.[].number')" ]; then
+            echo "The pull request is already open: it shows the new commits too"
+            exit 0
+          fi
+
+          gh pr create \
+            --head upstream \
+            --base "${GITHUB_REF_NAME}" \
+            --title "Merge upstream changes" \
+            --body "$(cat <<EOF
+          ManfredAabye/opensimcurrencyserver-dotnet has commits that \`${GITHUB_REF_NAME}\` lacks. The \`upstream\` branch mirrors its \`main\`, and this workflow refreshes it every day.
+
+          Before merging, check \`setTotalSale\` in \`MoneyDBService.cs\`: \`GetLockedConnection()\` must still come after its two early returns. If upstream now does this itself, the fork is no longer needed.
+
+          A conflict shows below: resolve it here, or in a clone with \`git merge origin/upstream\`.
+
+          @${GITHUB_REPOSITORY_OWNER}
+          EOF
+          )"
+
+      # GitHub disables the scheduled workflows of a public repository after 60 days
+      # without activity; enabling the workflow again is how keepalive tools reset that count.
+      - name: Keep the schedule enabled
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api --method PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/watch-upstream.yml/enable"
