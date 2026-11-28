@@ -545,10 +545,10 @@ namespace OpenSim.Grid.MoneyServer
         /// <param name="transaction">The transaction.</param>
         public bool setTotalSale(TransactionData transaction)
         {
-            MySQLSuperManager dbm = GetLockedConnection();
-
             if (transaction.Receiver == transaction.Sender) return false;
             if (transaction.Sender == UUID.Zero.ToString()) return false;            
+
+            MySQLSuperManager dbm = GetLockedConnection();
 
             int time = (int)((DateTime.UtcNow.Ticks - TicksToEpoch) / 10000000);
             try
