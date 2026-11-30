@@ -434,7 +434,6 @@ namespace OpenSim.Modules.Currency
             scene.EventManager.OnMakeChildAgent += MakeChildAgent;
 
             // for OpenSim
-            scene.EventManager.OnMoneyTransfer += MoneyTransferAction;
             scene.EventManager.OnValidateLandBuy += ValidateLandBuy;
             scene.EventManager.OnLandBuy += processLandBuy;
 
@@ -459,7 +458,6 @@ namespace OpenSim.Modules.Currency
                 scene.EventManager.OnMakeChildAgent -= MakeChildAgent;
 
                 // for OpenSim
-                scene.EventManager.OnMoneyTransfer -= MoneyTransferAction;
                 scene.EventManager.OnValidateLandBuy -= ValidateLandBuy;
                 scene.EventManager.OnLandBuy -= processLandBuy;
 
@@ -790,6 +788,19 @@ namespace OpenSim.Modules.Currency
             client.OnMoneyBalanceRequest += OnMoneyBalanceRequest;
             client.OnRequestPayPrice += OnRequestPayPrice;
             client.OnObjectBuy += OnObjectBuy;
+
+            // A viewer names the payer in its own packet, and OpenSim passes that name on
+            // unchecked: through the scene's OnMoneyTransfer event, any avatar could pay
+            // with the money of another one in the region. Only the client's own avatar pays.
+            client.OnMoneyTransferRequest += (sourceID, destID, amount, transactionType, description) =>
+            {
+                if (sourceID != client.AgentId)
+                {
+                    m_log.WarnFormat("[MONEY MODULE] MoneyTransferRequest: {0} asked to pay as {1}: refused", client.AgentId, sourceID);
+                    return;
+                }
+                MoneyTransferAction(client.Scene, new EventManager.MoneyTransferArgs(sourceID, destID, amount, transactionType, description));
+            };
 
             m_log.InfoFormat("[MONEY MODULE] OnNewClient: {0}", client.AgentId);
         }
